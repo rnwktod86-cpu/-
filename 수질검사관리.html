@@ -370,7 +370,7 @@ function renderRecRows(){
       <td onclick="event.stopPropagation()"><input type="checkbox" class="rowchk" ${selIds.has(r.id)?'checked':''} onchange="toggleRec(${r.id},this.checked)"></td>
       <td>${r.date}</td>
       <td>${esc(regionOf(r))}</td>
-      <td>${cl||'-'}</td><td>${t?t.name:'-'}</td>
+      <td ondblclick="selIds.clear();selIds.add(${r.id});openRec(${r.id})" title="더블클릭하면 수정" style="cursor:pointer">${cl||'-'}</td><td>${t?t.name:'-'}</td>
       <td>${r.resv||'-'}</td><td>${schedPill(r)}</td>
       <td title="${esc(testsOf(r).join(', '))}" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(testsOf(r).join(' | '))||'-'}</td>
       <td title="${esc(r.memo)}" style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.memo)||'-'}</td></tr>`;
