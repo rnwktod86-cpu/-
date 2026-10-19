@@ -111,6 +111,7 @@
     <div class="nav" id="nav">
       <a data-v="reception" class="active">문의전화</a>
       <a data-v="calendar">캘린더</a>
+      <a data-v="cycle">검사주기 도래</a>
       <a data-v="stat">통계·현황</a>
       <a data-v="trash">삭제 내역</a>
     </div>
@@ -270,7 +271,7 @@ function pill(st){ const [c,t]=statusPill[st]||['p-wait',st]; return `<span clas
 function judgePill(j){ const c=j==='적합'?'j-ok':j==='부적합'?'j-bad':'j-none'; return `<span class="pill ${c}">${j||'-'}</span>`; }
 
 /* ===================== 라우팅 ===================== */
-const titles={reception:'문의전화',calendar:'채수 일정 캘린더',stat:'통계·현황',trash:'삭제 내역'};
+const titles={reception:'문의전화',calendar:'채수 일정 캘린더',cycle:'검사주기 도래',stat:'통계·현황',trash:'삭제 내역'};
 let view='reception';
 document.getElementById('nav').addEventListener('click',e=>{
   const a=e.target.closest('a'); if(!a)return;
@@ -279,7 +280,7 @@ document.getElementById('nav').addEventListener('click',e=>{
   document.getElementById('viewTitle').textContent=titles[view];
   render();
 });
-function render(){ ({reception:renderReception,calendar:renderCalendar,stat:renderStat,trash:renderTrash}[view])(); }
+function render(){ ({reception:renderReception,calendar:renderCalendar,cycle:renderCycle,stat:renderStat,trash:renderTrash}[view])(); }
 
 /* ===================== 접수 관리 ===================== */
 const selIds=new Set(); // 체크된 접수건
@@ -495,6 +496,50 @@ function confirmDel(){
   DB.receptions.filter(x=>selIds.has(x.id)).forEach(r=>DB.trash.push(Object.assign({},r,{delReason:reason,delMemo:memo,delAt:at})));
   DB.receptions=DB.receptions.filter(x=>!selIds.has(x.id)); selIds.clear();
   save(); closeDel(); renderReception(); }
+/* ===================== 검사주기 도래 (채수예정일 + 시료종류별 주기 → 1개월 전부터 표시) ===================== */
+const CYC_DEF=(name)=>/지하수/.test(name)?24:12; // 기본 주기(개월): 지하수 2년, 그 외 1년 — 화면에서 수정 가능
+function cycleOf(typeId){ const c=(DB.cycles||{})[typeId]; if(c>0)return c; const t=byId(DB.types,typeId); return CYC_DEF(t?t.name:''); }
+function addMonths(ds,n){ const [y,m,d]=ds.split('-').map(Number), t=new Date(y,m-1+n,1);
+  const last=new Date(t.getFullYear(),t.getMonth()+1,0).getDate(); return ymd(t.getFullYear(),t.getMonth(),Math.min(d,last)); }
+function dayDiff(a,b){ const f=s=>{const [y,m,d]=s.split('-').map(Number);return Date.UTC(y,m-1,d)/864e5;}; return Math.round(f(a)-f(b)); }
+const CY={all:false}; // true면 1개월 이전 건도 모두 표시
+function setCycle(typeId,v){ DB.cycles=DB.cycles||{}; const n=parseInt(v,10); if(n>0)DB.cycles[typeId]=n; else delete DB.cycles[typeId]; save(); renderCycle(); }
+function cycleRows(){
+  const g={}; // 같은 상호·시료종류·채수장소는 가장 최근 채수예정일 기준
+  DB.receptions.forEach(r=>{ if(!r.resv||!r.typeId)return;
+    const k=[clientName(r),r.typeId,r.place||''].join('|'); if(!g[k]||r.resv>g[k].resv)g[k]=r; });
+  const td=today();
+  return Object.values(g).map(r=>{ const m=cycleOf(r.typeId), due=addMonths(r.resv,m), left=dayDiff(due,td), warn=addMonths(due,-1);
+    return {r,m,due,left,warn}; }).sort((a,b)=>a.due.localeCompare(b.due));
+}
+function renderCycle(){
+  const td=today(), all=cycleRows(), rows=all.filter(x=>CY.all||td>=x.warn);
+  const pill=x=>x.left<0?`<span class="pill" style="background:#fdeaea;color:#b3261e">${-x.left}일 경과</span>`
+    :td>=x.warn?`<span class="pill" style="background:#fdf3e0;color:#9a6a10">D-${x.left}</span>`
+    :`<span class="pill" style="background:#eceff3;color:#5b6472">D-${x.left}</span>`;
+  document.getElementById('content').innerHTML=`
+    <div class="card"><div class="toolbar" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <b>검사주기 도래 ${rows.length}건</b>
+      <span style="font-size:12.5px;color:var(--muted)">도래일 = 최근 채수예정일 + 시료종류별 주기 · 도래 1개월 전부터 표시</span>
+      <label style="font-size:12.5px;display:flex;align-items:center;gap:4px;cursor:pointer;margin-left:auto"><input type="checkbox" ${CY.all?'checked':''} onchange="CY.all=this.checked;renderCycle()"> 1개월 이전 건도 모두 보기</label></div>
+      <details style="margin:8px 0"><summary style="cursor:pointer;font-size:13px">시료종류별 검사주기 설정 (개월)</summary>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px 16px;padding:8px 2px">${
+          DB.types.map(t=>`<label style="font-size:13px;display:flex;align-items:center;gap:6px;justify-content:space-between">${esc(t.name)}
+            <span><input type="number" min="1" max="120" value="${cycleOf(t.id)}" style="width:56px" onchange="setCycle(${t.id},this.value)"> 개월</span></label>`).join('')}</div></details>
+      <table><thead><tr><th>도래일</th><th>상태</th><th>상호/명칭</th><th>시료종류</th><th>주기</th><th>최근 채수예정일</th><th>채수장소</th><th>연락처</th><th></th></tr></thead><tbody>${
+        rows.length?rows.map(x=>{ const r=x.r, t=byId(DB.types,r.typeId);
+          return `<tr><td>${x.due}</td><td>${pill(x)}</td><td>${esc(clientName(r))||'-'}</td><td>${t?esc(t.name):'-'}</td>
+            <td>${x.m>=12&&x.m%12===0?x.m/12+'년':x.m+'개월'}</td><td>${r.resv}</td><td>${esc(r.place)||'-'}</td><td>${esc(r.mobile||r.tel)||'-'}</td>
+            <td><button onclick="cycleRenew(${r.id})">재접수</button></td></tr>`; }).join('')
+        :`<tr><td colspan="9" class="empty">1개월 이내 도래하는 검사가 없습니다</td></tr>` }</tbody></table></div>`;
+}
+/* 도래건 재접수: 이전 접수 정보를 복사해 도래일을 채수예정일로 신규 등록 창을 연다 */
+function cycleRenew(id){ const r=byId(DB.receptions,id); if(!r)return; openRec(null);
+  const set=(k,v)=>document.getElementById(k).value=v==null?'':v;
+  set('f_client',clientName(r)); set('f_rep',r.rep); set('f_tel',r.tel); set('f_fax',r.fax); set('f_mobile',r.mobile);
+  set('f_addr',r.addr); set('f_place',r.place); set('f_permit',r.permit); set('f_sampler',r.sampler); set('f_receiver',r.receiver);
+  set('f_purpose',r.purposeId||0); set('f_type',r.typeId||0); purposeEtcToggle(); set('f_resv',addMonths(r.resv,cycleOf(r.typeId)));
+  testBoxes(r.tests||[]); }
 function renderTrash(){
   const rows=DB.trash.slice().reverse();
   document.getElementById('content').innerHTML=`<div class="card"><table>
