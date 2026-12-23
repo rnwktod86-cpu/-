@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>수질검사 관리 시스템</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  :root{
+    --bg:#f4f5f7; --panel:#ffffff; --ink:#1f2430; --muted:#6b7280;
+    --line:#e3e6ea; --accent:#2f5aa8; --accent-d:#24457f;
+    --ok-bg:#e5f4ea; --ok:#1c7a41; --bad-bg:#fdeaea; --bad:#b3261e;
+    --warn-bg:#fdf3e0; --warn:#9a6a10; --sidebar:#2a3446;
+  }
+  body{ margin:0; font-family:"Malgun Gothic","맑은 고딕",AppleGothic,sans-serif;
+        background:var(--bg); color:var(--ink); font-size:14px; }
+  .app{ display:flex; min-height:100vh; }
+  /* 사이드바 */
+  .side{ width:200px; background:var(--sidebar); color:#dfe3ea; flex-shrink:0; }
+  .brand{ padding:16px 14px; font-size:15px; font-weight:700; border-bottom:1px solid #3a465c;
+          display:flex; align-items:center; gap:8px; }
+  .brand .dot{ width:10px; height:10px; border-radius:50%; background:#4d8de0; }
+  .nav a{ display:block; padding:11px 16px; color:#cbd2de; text-decoration:none; cursor:pointer;
+          border-left:3px solid transparent; font-size:13.5px; }
+  .nav a:hover{ background:#333f54; }
+  .nav a.active{ background:#333f54; border-left-color:#4d8de0; color:#fff; font-weight:600; }
+  /* 메인 */
+  .main{ flex:1; display:flex; flex-direction:column; min-width:0; }
+  .topbar{ background:var(--panel); border-bottom:1px solid var(--line);
+           padding:10px 18px; display:flex; align-items:center; gap:10px; }
+  .topbar h1{ font-size:16px; margin:0; }
+  .content{ padding:18px; }
+  /* 공통 */
+  .toolbar{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  .toolbar .sp{ flex:1; }
+  button{ font-family:inherit; font-size:13px; padding:7px 13px; border:1px solid #c4ccd6;
+          background:#fff; border-radius:5px; cursor:pointer; }
+  button:hover{ background:#f0f3f7; }
+  button.pri{ background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.pri:hover{ background:var(--accent-d); }
+  button.dgr{ color:var(--bad); border-color:#e6b3b0; }
+  input,select{ font-family:inherit; font-size:13px; padding:6px 8px; border:1px solid #c4ccd6;
+                border-radius:5px; background:#fff; }
+  input:focus,select:focus{ outline:2px solid #bcd2f5; border-color:var(--accent); }
+  label.fld{ display:block; font-size:12px; color:var(--muted); margin:0 0 3px; }
+  table{ width:100%; border-collapse:collapse; background:#fff; }
+  th,td{ text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); font-size:13px; }
+  th{ background:#eef1f5; color:#40495a; font-weight:600; position:sticky; top:0; }
+  tbody tr:hover{ background:#f6f9fd; }
+  tr.sel{ background:#e8f0fc !important; }
+  .card{ background:#fff; border:1px solid var(--line); border-radius:8px; }
+  .pill{ font-size:11.5px; padding:2px 9px; border-radius:20px; display:inline-block; }
+  .p-wait{ background:#eceff3; color:#5b6472; }
+  .p-recv{ background:#e7effb; color:#2f5aa8; }
+  .p-test{ background:var(--warn-bg); color:var(--warn); }
+  .p-done{ background:var(--ok-bg); color:var(--ok); }
+  .p-issued{ background:#eae7fb; color:#5b46b3; }
+  .j-ok{ background:var(--ok-bg); color:var(--ok); }
+  .j-bad{ background:var(--bad-bg); color:var(--bad); }
+  .j-none{ background:#eef0f3; color:#8a919c; }
+  .fbtn{ font-size:10px; color:#9aa3b0; cursor:pointer; margin-left:3px; padding:1px 3px; border-radius:3px; }
+  .fbtn:hover{ background:#dfe5ee; } .fbtn.on{ color:#fff; background:var(--accent); }
+  .fpop{ position:absolute; z-index:60; background:#fff; border:1px solid #c4ccd6; border-radius:6px; min-width:170px;
+         max-height:280px; overflow:auto; box-shadow:0 6px 18px rgba(0,0,0,.18); padding:4px 0; font-size:13px; }
+  .fpop label{ display:flex; align-items:center; gap:6px; padding:5px 12px; cursor:pointer; white-space:nowrap; }
+  .fpop label:hover{ background:#f0f5fd; } .fpop .fall{ border-bottom:1px solid var(--line); font-weight:600; }
+  .empty{ padding:40px; text-align:center; color:var(--muted); }
+  /* 모달 */
+  .mask{ position:fixed; inset:0; background:rgba(20,26,38,.45); display:none;
+         align-items:flex-start; justify-content:center; padding:36px 16px; z-index:50; overflow:auto; }
+  .mask.on{ display:flex; }
+  .modal{ background:#fff; border-radius:10px; width:640px; max-width:100%; box-shadow:0 12px 40px rgba(0,0,0,.25); }
+  .modal h2{ margin:0; font-size:15px; padding:14px 18px; border-bottom:1px solid var(--line); }
+  .modal .body{ padding:16px 18px; }
+  .modal .foot{ padding:12px 18px; border-top:1px solid var(--line); display:flex; gap:8px; justify-content:flex-end; }
+  .grid2{ display:grid; grid-template-columns:1fr 1fr; gap:10px 14px; }
+  .grid2 .full{ grid-column:1 / -1; }
+  .prevbox{ border:1px solid var(--line); border-radius:6px; padding:8px 10px; max-height:150px; overflow:auto; font-size:12.5px; color:#444; background:#fafbfc; }
+  .stat{ display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:16px; }
+  .stat .box{ background:#fff; border:1px solid var(--line); border-radius:8px; padding:14px; }
+  .stat .box .n{ font-size:26px; font-weight:700; }
+  .stat .box .l{ font-size:12px; color:var(--muted); margin-top:2px; }
+  .xbar{ background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:12px;
+         display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .xbar b{ font-size:12.5px; }
+  /* 캘린더 */
+  .cal{ display:grid; grid-template-columns:repeat(7,1fr); background:#fff; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .cal .dow{ background:#eef1f5; padding:7px; text-align:center; font-weight:600; font-size:12.5px; border-bottom:1px solid var(--line); }
+  .cal .dow.sun,.cal .day.sun .dn{ color:var(--bad); } .cal .dow.sat,.cal .day.sat .dn{ color:var(--accent); }
+  .cal .day{ min-height:104px; padding:4px 5px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); cursor:pointer; min-width:0; }
+  .cal .day:nth-child(7n){ border-right:0; }
+  .cal .day:hover{ background:#f6f9fd; }
+  .cal .day.other{ background:#fafbfc; } .cal .day.other .dn{ opacity:.4; }
+  .cal .day.today{ background:#fff9e6; }
+  .cal .day.selday{ outline:2px solid var(--accent); outline-offset:-2px; }
+  .cal .dn{ font-size:12px; font-weight:600; margin-bottom:3px; }
+  .cal .ev{ font-size:11.5px; padding:2px 6px; margin-bottom:2px; border-radius:4px; background:#e7effb; color:#24457f;
+            white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
+  .cal .ev.nosm{ background:#fdf3e0; color:#9a6a10; }
+  .cal .ev b{ font-weight:700; }
+  .cal .ev:hover{ background:#d3e2f8; }
+  .cal .day.mini{ min-height:70px; }
+  .cal .more{ font-size:11px; color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="side">
+    <div class="brand"><span class="dot"></span> 수질검사 관리</div>
+    <div class="nav" id="nav">
+      <a data-v="reception" class="active">문의전화</a>
+      <a data-v="calendar">캘린더</a>
+      <a data-v="cycle">검사주기 도래</a>
+      <a data-v="stat">통계·현황</a>
+      <a data-v="trash">삭제 내역</a>
+    </div>
+  </div>
+  <div class="main">
+    <div class="topbar"><h1 id="viewTitle">문의전화</h1>
+      <span class="sp" style="flex:1"></span>
+      <span style="font-size:12px;color:var(--muted)" id="dbinfo"></span>
+    </div>
+    <div class="content" id="content"></div>
+  </div>
+</div>
+
+<!-- 접수 등록/수정 모달 -->
+<div class="mask" id="recMask">
+  <div class="modal">
+    <h2 id="recTitle">접수 등록</h2>
+    <div class="body">
+      <div class="grid2">
+        <div class="full" style="position:relative"><label class="fld">기존고객 검색 (상호·대표자·전화·주소)</label>
+          <input id="f_cs" style="width:100%" placeholder="입력하면 이전 접수 고객이 나타납니다" autocomplete="off" oninput="searchCust()">
+          <div id="f_cs_res" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:5;background:#fff;border:1px solid #c4ccd6;border-radius:5px;max-height:220px;overflow:auto;box-shadow:0 6px 18px rgba(0,0,0,.15)"></div></div>
+        <div class="full"><label class="fld">접수일</label><input type="date" id="f_date"></div>
+        <div class="full"><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px 14px">
+          <div><label class="fld">상호/명칭</label><input id="f_client" style="width:100%"></div>
+          <div><label class="fld">대표자</label><input id="f_rep" style="width:100%"></div>
+          <div><label class="fld">의뢰인</label><input id="f_receiver" style="width:100%"></div></div></div>
+        <div class="full"><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px 14px">
+          <div><label class="fld">일반전화</label><input id="f_tel" style="width:100%"></div>
+          <div><label class="fld">팩스</label><input id="f_fax" style="width:100%"></div>
+          <div><label class="fld">휴대전화</label><input id="f_mobile" style="width:100%"></div></div></div>
+        <div class="full"><label class="fld">의뢰인주소</label><input id="f_addr" style="width:100%"></div>
+        <div class="full"><label class="fld">채수장소</label><input id="f_place" style="width:100%"></div>
+        <div><label class="fld">검사목적</label><select id="f_purpose" onchange="purposeEtcToggle()"></select></div>
+        <div><label class="fld">시료종류</label><select id="f_type" onchange="autoTests()"></select></div>
+        <div class="full" id="f_pe_wrap" style="display:none"><label class="fld">기타 ( 검사목적 직접 입력 )</label><input id="f_purpose_etc" style="width:100%"></div>
+        <div><label class="fld">허가신고번호</label><input id="f_permit"></div>
+        <div><label class="fld">채수예정일</label><input type="date" id="f_resv"></div>
+        <div><label class="fld">시료채취자</label><input id="f_sampler"></div>
+        <div class="full"><label class="fld" style="display:flex;align-items:center;gap:8px">검사항목 (채취기록부 분석 항목에 체크 표시됩니다)
+            <button type="button" style="margin-left:auto;padding:2px 9px;font-size:12px" onclick="applyDefaultTests(true)" title="선택한 시료종류의 기본 검사항목을 체크합니다">기본 항목 불러오기</button>
+            <button type="button" style="padding:2px 9px;font-size:12px" onclick="document.querySelectorAll('.f_tchk').forEach(x=>x.checked=false);AUTO_SET=[]">전체 해제</button></label>
+          <div id="f_tests" style="display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;border:1px solid #c4ccd6;border-radius:5px;padding:8px 10px"></div>
+          <input id="f_test_etc" style="width:100%;margin-top:6px" placeholder="기타 검사항목 (직접 입력)"></div>
+        <div class="full"><label class="fld">메모 사항</label><textarea id="f_memo" rows="4" style="width:100%;font-family:inherit;font-size:13px;padding:6px 8px;border:1px solid #c4ccd6;border-radius:5px"></textarea></div>
+      </div>
+    </div>
+    <div class="foot">
+      <button onclick="closeRec()">취소</button>
+      <button class="pri" onclick="saveRec()">저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- 삭제 사유 모달 -->
+<div class="mask" id="delMask">
+  <div class="modal" style="width:460px">
+    <h2>접수 삭제</h2>
+    <div class="body">
+      <div id="d_info" style="margin-bottom:10px;font-size:13px"></div>
+      <div style="margin-bottom:10px"><label class="fld">삭제 사유 <span style="color:var(--bad)">*</span></label>
+        <select id="d_reason" style="width:100%" onchange="document.getElementById('d_memo').placeholder=this.value==='기타'?'사유를 직접 입력하세요 (필수)':'상세 사유 (선택)'"></select></div>
+      <div><label class="fld">상세 사유</label>
+        <textarea id="d_memo" rows="3" style="width:100%;font-family:inherit;font-size:13px;padding:6px 8px;border:1px solid #c4ccd6;border-radius:5px" placeholder="상세 사유 (선택)"></textarea></div>
+    </div>
+    <div class="foot">
+      <button onclick="closeDel()">취소</button>
+      <button class="pri dgr" style="background:var(--bad);border-color:var(--bad);color:#fff" onclick="confirmDel()">삭제</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ===================== 데이터 계층 (localStorage 영속) ===================== */
+const KEY='nbdlab_db_v1';
+function seed(){
+  return {
+    seq:{}, // 연도별 접수 일련번호
+    fields:[{id:1,name:'정기검사'},{id:2,name:'참고용'}],
+    purposeV2:1, purposeV3:1, purposeV4:1, typeV2:1, typeV3:1,
+    purposes:[{id:1,name:'정기검사'},{id:2,name:'허가용'},{id:3,name:'준공용'},{id:4,name:'참고용'},{id:5,name:'재검사'},
+      {id:6,name:'지하수법'},{id:7,name:'먹는물관리법'},{id:8,name:'수도법'},{id:9,name:'식품위생법'},{id:10,name:'기타'}],
+    types:[
+      {id:5,fid:1,name:'지하수(음용수)'},{id:6,fid:1,name:'지하수(생활용수)'},
+      {id:7,fid:1,name:'지하수(농-어업용수)'},{id:16,fid:1,name:'지하수(공업용수)'},{id:8,fid:1,name:'저수조'},
+      {id:9,fid:1,name:'급수관수'},{id:12,fid:1,name:'마을상수도'},
+      {id:13,fid:1,name:'학교정수기'},{id:14,fid:1,name:'목욕탕'},
+      {id:15,fid:1,name:'친환경인증'}],
+    items:[
+      {id:1,name:'수소이온농도(pH)',unit:'',lo:'5.8',hi:'8.5'},
+      {id:2,name:'탁도',unit:'NTU',lo:'',hi:'1.0'},
+      {id:3,name:'잔류염소',unit:'mg/L',lo:'',hi:'4.0'},
+      {id:4,name:'질산성질소',unit:'mg/L',lo:'',hi:'10'},
+      {id:5,name:'일반세균',unit:'CFU/mL',lo:'',hi:'100'},
+      {id:6,name:'총대장균군',unit:'',lo:'',hi:'불검출'}],
+    typeItems:{ 5:[1,2,4,6], 6:[1,2,4,6], 7:[1,2,4,6], 8:[1,2,3,6], 9:[1,2,3,6],
+      12:[1,2,3,6], 13:[1,2,3,6], 14:[1,2,3,6], 15:[1,2,4,6], 16:[1,2,4,6] },
+    inspectors:[
+      {id:1,name:'분석실장'},{id:2,name:'검사원A'},{id:3,name:'검사원B'}],
+    clients:[
+      {id:1,name:'○○아파트 관리사무소'},{id:2,name:'△△학교'},{id:3,name:'□□정수장'}],
+    receptions:[],
+    trash:[], // 삭제된 접수건(삭제 사유 포함)
+    certificates:[],
+    certSeq:0
+  };
+}
+let DB = load();
+function load(){ try{ const s=localStorage.getItem(KEY); return s?migrate(JSON.parse(s)):seed(); }catch(e){ return seed(); } }
+function migrate(d){ const sd=seed();
+  if(!d.purposeV2){ d.purposeV2=1; d.purposes=sd.purposes; // 검사목적: 정기검사/참고 (구 검사분야 값 이어받음)
+    d.receptions.forEach(r=>{ r.purposeId=(r.fieldId===2)?2:1; }); }
+  if(!d.typeV2){ d.typeV2=1; // 시료종류 목록 교체: 접수건에서 쓰던 옛 항목만 뒤에 남김
+    const used=new Set(d.receptions.map(r=>r.typeId));
+    const keep=d.types.filter(t=>used.has(t.id)&&!sd.types.some(n=>n.id===t.id));
+    d.types=sd.types.concat(keep);
+    Object.keys(d.typeItems).forEach(k=>{ if(!d.types.some(t=>t.id===+k)) delete d.typeItems[k]; });
+    sd.types.forEach(t=>{ if(!d.typeItems[t.id]) d.typeItems[t.id]=sd.typeItems[t.id]; }); }
+  if(!d.purposeV3){ d.purposeV3=1; d.purposes=sd.purposes; // 검사목적: 관련 법령 목록으로 교체, 기존 접수건은 '기타'로
+    d.receptions.forEach(r=>{ r.purposeId=9; }); }
+  if(!d.purposeV4){ d.purposeV4=1; d.purposes=sd.purposes; // 검사목적: 정기검사~기타 10개 항목으로 교체 (구 법령 id → 새 id)
+    const mp={1:6,2:7,3:8,5:9}; d.receptions.concat(d.trash||[]).forEach(r=>{ if(r.purposeId){ r.purposeId=mp[r.purposeId]||10; } }); }
+  if(!d.typeV3){ d.typeV3=1; // 시료종류에 지하수(공업용수) 추가
+    if(!d.types.some(t=>t.name==='지하수(공업용수)')){ const i=d.types.findIndex(t=>t.name==='지하수(농-어업용수)');
+      d.types.splice(i<0?d.types.length:i+1,0,{id:16,fid:1,name:'지하수(공업용수)'}); if(!d.typeItems[16])d.typeItems[16]=[1,2,4,6]; } }
+  if(!d.trash)d.trash=[];
+  return d; }
+function save(){ localStorage.setItem(KEY, JSON.stringify(DB)); renderDbInfo(); }
+function renderDbInfo(){ document.getElementById('dbinfo').textContent =
+  `접수 ${DB.receptions.length}건 · 데이터는 이 브라우저에 저장됨`; }
+
+// 의뢰인은 직접 입력(clientName). 예전 데이터의 clientId도 호환
+function clientName(r){ if(r.clientName!=null)return r.clientName; const c=byId(DB.clients,r.clientId); return c?c.name:''; }
+const byId=(arr,id)=>arr.find(x=>x.id===id);
+const today=()=>new Date().toISOString().slice(0,10);
+
+/* ===================== 판정 로직 (Delphi/Python 시연과 동일) ===================== */
+function tryNum(s){ let t=(s||'').trim(); if(t&&'<>≤≥'.includes(t[0]))t=t.slice(1).trim();
+  const v=parseFloat(t); return (t!==''&&!isNaN(v)&&isFinite(v))?{ok:true,v}:{ok:false}; }
+function evaluate(meas,lo,hi){
+  const tm=(meas||'').trim(), th=(hi||'').trim();
+  const M=tryNum(meas),L=tryNum(lo),H=tryNum(hi);
+  const below=tm!==''&&'<≤'.includes(tm[0]);
+  if(th==='불검출'||th==='불검출됨'){
+    if(tm==='')return['무판정',null];
+    if(below||tm==='불검출'||(M.ok&&M.v===0))return['적합',0];
+    return['부적합',1];
+  }
+  if(!M.ok)return['무판정',null];
+  if(L.ok&&M.v<L.v)return['부적합',1];
+  if(H.ok&&M.v>H.v)return['부적합',1];
+  if(L.ok||H.ok)return['적합',0];
+  return['무판정',null];
+}
+const statusPill={WAIT:['p-wait','대기'],RECEIVED:['p-recv','접수'],TESTING:['p-test','검사중'],DONE:['p-done','완료'],ISSUED:['p-issued','발급']};
+function pill(st){ const [c,t]=statusPill[st]||['p-wait',st]; return `<span class="pill ${c}">${t}</span>`; }
+function judgePill(j){ const c=j==='적합'?'j-ok':j==='부적합'?'j-bad':'j-none'; return `<span class="pill ${c}">${j||'-'}</span>`; }
+
+/* ===================== 라우팅 ===================== */
+const titles={reception:'문의전화',calendar:'채수 일정 캘린더',cycle:'검사주기 도래',stat:'통계·현황',trash:'삭제 내역'};
+let view='reception';
+document.getElementById('nav').addEventListener('click',e=>{
+  const a=e.target.closest('a'); if(!a)return;
+  document.querySelectorAll('#nav a').forEach(x=>x.classList.remove('active'));
+  a.classList.add('active'); view=a.dataset.v;
+  document.getElementById('viewTitle').textContent=titles[view];
+  render();
+});
+function render(){ ({reception:renderReception,calendar:renderCalendar,cycle:renderCycle,stat:renderStat,trash:renderTrash}[view])(); }
+
+/* ===================== 접수 관리 ===================== */
+const selIds=new Set(); // 체크된 접수건
+function renderReception(){
+  const c=document.getElementById('content');
+  c.innerHTML=`
+    <div class="toolbar">
+      <label style="font-size:12px;color:var(--muted)">기간</label>
+      <input type="date" id="q_from"><span>~</span><input type="date" id="q_to">
+      <button onclick="renderRecRows()">조회</button>
+      <label style="font-size:12px;color:var(--muted)">지역</label>
+      <select id="q_region" onchange="RQ.region=this.value;renderRecRows()"></select>
+      <input id="q_kw" placeholder="지역·상호·주소·채수장소 검색" style="width:200px" oninput="RQ.kw=this.value;renderRecRows()">
+      <span class="sp" style="flex:1"></span>
+      <button class="pri" onclick="openRec(null)">신규 등록</button>
+      <button onclick="editSel()">수정</button>
+      <button onclick="printSelSampling()" title="체크한 접수건의 시료 채취 기록부 인쇄">채취기록부</button>
+      <button class="dgr" onclick="delSel()">삭제</button>
+    </div>
+    <div class="xbar">
+      <b>엑셀 다운로드</b>
+      <label style="font-size:12px;color:var(--muted)">지역</label>
+      <select id="x_region" onchange="XS.region=this.value"></select>
+      <label style="font-size:12px;color:var(--muted)">채수예정일</label>
+      <input type="date" id="x_from" onchange="XS.from=this.value"><span>~</span><input type="date" id="x_to" onchange="XS.to=this.value">
+      <button class="pri" onclick="exportXlsx()">엑셀 다운로드</button>
+      <span style="border-left:1px solid var(--line);height:22px;margin:0 6px"></span>
+      <b>엑셀 업로드</b>
+      <button onclick="document.getElementById('xl_file').click()">파일 선택</button>
+      <button onclick="downloadTemplate()">업로드 양식</button>
+      <input type="file" id="xl_file" accept=".xlsx,.xls,.csv" style="display:none" onchange="importXlsx(this)">
+    </div>
+    <div class="card"><table>
+      <thead><tr><th style="width:34px"><input type="checkbox" id="chkAll" onchange="toggleAll(this.checked)" title="전체 선택"></th><th>접수일</th><th>지역 <span class="fbtn" id="fb_region" onclick="openFilter(event,'region')" title="체크로 필터">▼</span></th><th>상호/명칭 <span class="fbtn" id="fb_client" onclick="openFilter(event,'client')" title="체크로 필터">▼</span></th><th>시료종류 <span class="fbtn" id="fb_type" onclick="openFilter(event,'type')" title="체크로 필터">▼</span></th><th>채수예정일 <span class="fbtn" id="fb_resv" onclick="openFilter(event,'resv')" title="체크로 필터">▼</span></th><th>상태 <span class="fbtn" id="fb_status" onclick="openFilter(event,'status')" title="체크로 필터">▼</span></th><th>검사항목</th><th>메모 사항</th></tr></thead>
+      <tbody id="recBody"></tbody>
+    </table></div>`;
+  initExportBar();
+  const from=c.querySelector('#q_from'), to=c.querySelector('#q_to');
+  if(!from.value){ const d=new Date(); d.setDate(d.getDate()-30);
+    from.value=d.toISOString().slice(0,10); to.value=today(); }
+  const regs=[...new Set(DB.receptions.map(regionOf))].sort();
+  const rs=c.querySelector('#q_region');
+  rs.innerHTML='<option value="">전체 지역</option>'+regOpts(regs);
+  rs.value=regs.includes(RQ.region)?RQ.region:''; RQ.region=rs.value;
+  c.querySelector('#q_kw').value=RQ.kw;
+  renderRecRows();
+}
+/* 열 머리글 체크 필터: CF[열]=null이면 전체, Set이면 체크된 값만 표시 */
+const CF={region:null,client:null,type:null,resv:null,status:null};
+const COLS={region:r=>regionOf(r), client:r=>clientName(r)||'-',
+  type:r=>{ const t=byId(DB.types,r.typeId); return t?t.name:'-'; },
+  resv:r=>r.resv||'-', status:r=>r.resv?'일정 확정':'일정 미확정'};
+let FBASE=[], FKEY='', FVALS=[];
+function closeFilter(){ const o=document.getElementById('fpop'); if(o)o.remove(); }
+function openFilter(e,k){
+  e.stopPropagation(); const had=document.getElementById('fpop'); closeFilter(); if(had&&FKEY===k)return;
+  FKEY=k; FVALS=[...new Set(FBASE.map(COLS[k]))].sort();
+  const d=document.createElement('div'); d.id='fpop'; d.className='fpop'; d.onclick=ev=>ev.stopPropagation();
+  d.innerHTML=`<label class="fall"><input type="checkbox" id="fall" onchange="fAll(this.checked)"> (전체 선택)</label>`+
+    FVALS.map((v,i)=>`<label><input type="checkbox" class="fv" data-i="${i}" ${(!CF[k]||CF[k].has(v))?'checked':''} onchange="fApply()"> ${esc(v)}${k==='region'?' ('+FBASE.filter(r=>COLS.region(r)===v).length+')':''}</label>`).join('');
+  document.body.appendChild(d);
+  const r=e.target.getBoundingClientRect(); d.style.left=(r.left+scrollX)+'px'; d.style.top=(r.bottom+scrollY+4)+'px';
+  fSync();
+}
+function fSync(){ const a=[...document.querySelectorAll('#fpop .fv')]; document.getElementById('fall').checked=a.every(x=>x.checked); }
+function fAll(on){ document.querySelectorAll('#fpop .fv').forEach(x=>x.checked=on); fApply(); }
+function fApply(){
+  const a=[...document.querySelectorAll('#fpop .fv')], on=a.filter(x=>x.checked);
+  CF[FKEY]= on.length===a.length?null:new Set(on.map(x=>FVALS[+x.dataset.i]));
+  fSync(); renderRecRows();
+}
+document.addEventListener('click',closeFilter);
+const RQ={region:'',kw:''}; // 목록 지역·키워드 검색 상태
+function renderRecRows(){
+  const c=document.getElementById('content');
+  const from=c.querySelector('#q_from'), to=c.querySelector('#q_to'), body=c.querySelector('#recBody');
+  const kw=RQ.kw.trim().toLowerCase();
+  let list=DB.receptions.filter(r=>r.date>=from.value&&r.date<=to.value
+      &&(!RQ.region||regionOf(r)===RQ.region)
+      &&(!kw||[regionOf(r),clientName(r),r.rep,r.addr,r.place].join(' ').toLowerCase().includes(kw)))
+    .sort((a,b)=> b.date<a.date?-1:b.date>a.date?1:b.id-a.id);
+  FBASE=list; list=list.filter(r=>Object.keys(CF).every(k=>!CF[k]||CF[k].has(COLS[k](r))));
+  Object.keys(CF).forEach(k=>{ const b=document.getElementById('fb_'+k); if(b)b.classList.toggle('on',!!CF[k]); });
+  if(!list.length){ body.innerHTML=`<tr><td colspan="9" class="empty">조건에 맞는 접수건이 없습니다. “신규 등록”으로 시작하세요.</td></tr>`; syncSel(); return; }
+  body.innerHTML=list.map(r=>{
+    const t=byId(DB.types,r.typeId), cl=clientName(r);
+    return `<tr data-id="${r.id}" onclick="pickRec(${r.id})" class="${selIds.has(r.id)?'sel':''}">
+      <td onclick="event.stopPropagation()"><input type="checkbox" class="rowchk" ${selIds.has(r.id)?'checked':''} onchange="toggleRec(${r.id},this.checked)"></td>
+      <td>${r.date}</td>
+      <td>${esc(regionOf(r))}</td>
+      <td ondblclick="selIds.clear();selIds.add(${r.id});openRec(${r.id})" title="더블클릭하면 수정" style="cursor:pointer">${cl||'-'}</td><td>${t?t.name:'-'}</td>
+      <td>${r.resv||'-'}</td><td>${schedPill(r)}</td>
+      <td title="${esc(testsOf(r).join(', '))}" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(testsOf(r).join(' | '))||'-'}</td>
+      <td title="${esc(r.memo)}" style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.memo)||'-'}</td></tr>`;
+  }).join('');
+  syncSel();
+}
+/* 지역별·채수예정일 지정 엑셀 다운로드 (지역은 채수장소 → 의뢰인주소의 시·군·구에서 추출) */
+const XS={region:'',from:'',to:''};
+function regionOf(r){
+  const t=((r.place||'').trim()||(r.addr||'').trim()).split(/\s+/).filter(Boolean);
+  if(!t.length)return '(지역 미상)';
+  if(/(광역시|특별시|특별자치시)$/.test(t[0])){ const gu=t.slice(1).find(w=>/[구군]$/.test(w)&&w.length>1);
+    return gu?t[0]+' '+gu:t[0]; } // 부산광역시 등은 구·군별로 분류
+  return t.find(w=>/[시군구]$/.test(w)&&w.length>1)||t[0];
+}
+function regCount(g){ return DB.receptions.filter(r=>regionOf(r)===g).length; } // 지역별 등록 건수
+function regOpts(regs){ return regs.map(g=>`<option value="${esc(g)}">${esc(g)} (${regCount(g)})</option>`).join(''); }
+function initExportBar(){
+  const regs=[...new Set(DB.receptions.map(regionOf))].sort();
+  const sel=document.getElementById('x_region');
+  sel.innerHTML='<option value="">전체 지역</option>'+regOpts(regs);
+  sel.value=regs.includes(XS.region)?XS.region:'';
+  document.getElementById('x_from').value=XS.from; document.getElementById('x_to').value=XS.to;
+}
+function exportXlsx(){
+  const list=DB.receptions.filter(r=>(!XS.region||regionOf(r)===XS.region)
+      &&(!XS.from&&!XS.to||r.resv)&&(!XS.from||r.resv>=XS.from)&&(!XS.to||r.resv<=XS.to))
+    .sort((a,b)=>(a.resv||'9').localeCompare(b.resv||'9')||regionOf(a).localeCompare(regionOf(b))||a.id-b.id);
+  if(!list.length)return alert('조건에 맞는 접수건이 없습니다');
+  const head=['채수예정일','지역','접수일','상호/명칭','대표자','의뢰인','일반전화','팩스','휴대전화','의뢰인주소','채수장소','검사목적','시료종류','허가신고번호','시료채취자','메모','검사항목'];
+  const rows=list.map(r=>{ const pu=byId(DB.purposes,r.purposeId), ty=byId(DB.types,r.typeId);
+    return [r.resv||'',regionOf(r),r.date,clientName(r),r.rep||'',r.receiver||'',r.tel||'',r.fax||'',r.mobile||'',
+      r.addr||'',r.place||'',pu?(pu.name==='기타'&&r.purposeEtc?`기타(${r.purposeEtc})`:pu.name):'',ty?ty.name:'',r.permit||'',r.sampler||'',r.memo||'',testsOf(r).join(' | ')]; });
+  const name=`접수목록_${XS.region||'전체지역'}_${XS.from||'처음'}~${XS.to||'끝'}`;
+  if(window.XLSX){
+    const ws=XLSX.utils.aoa_to_sheet([head].concat(rows));
+    ws['!cols']=head.map((h,i)=>({wch:[12,10,12,20,10,10,13,13,13,30,30,18,16,14,10,24,30][i]}));
+    const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'접수목록');
+    XLSX.writeFile(wb,name+'.xlsx');
+  }else{ // 엑셀 라이브러리를 못 불러온 경우 CSV로 대체
+    const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
+    const blob=new Blob(['\ufeff'+[head].concat(rows).map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name+'.csv'; a.click();
+  }
+}
+/* 엑셀 업로드: 첫 행 머리글 이름으로 열을 찾으므로, 위 엑셀 다운로드 파일을 그대로 다시 올릴 수 있음 */
+const XHEAD=['채수예정일','지역','접수일','상호/명칭','대표자','의뢰인','일반전화','팩스','휴대전화','의뢰인주소','채수장소','검사목적','시료종류','허가신고번호','시료채취자','메모','검사항목'];
+function downloadTemplate(){
+  if(!window.XLSX)return alert('엑셀 라이브러리를 불러오지 못했습니다 (인터넷 연결 확인)');
+  const ws=XLSX.utils.aoa_to_sheet([XHEAD,[today(),'','','예시상호','홍길동','','','','010-0000-0000','○○시 ○○구 ○○로 1','○○시 ○○구 ○○로 1','정기검사','지하수(음용수)','','','','','금속류 | 미생물']]);
+  ws['!cols']=XHEAD.map(()=>({wch:16})); const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'접수목록');
+  XLSX.writeFile(wb,'접수_업로드양식.xlsx'); }
+function parseTests(txt){ const names=REC_ROWS.map(x=>x[0]).filter(Boolean).concat(TEST_ITEMS.map(t=>t.n),STD_ITEMS.map(t=>t.n)), tests=[], etc=[];
+  txt.split('|').map(x=>x.trim()).filter(Boolean).forEach(x=>names.includes(x)?tests.push(x):etc.push(x));
+  return {tests,testEtc:etc.join(', ')}; }
+function xlDate(v){
+  if(v==null||v==='')return '';
+  if(v instanceof Date){ const d=new Date(v.getTime()+12*3600*1000); return ymd(d.getFullYear(),d.getMonth(),d.getDate()); }
+  const m=String(v).trim().match(/^(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
+  return m?ymd(+m[1],+m[2]-1,+m[3]):''; }
+function importXlsx(inp){
+  const f=inp.files[0]; inp.value=''; if(!f)return;
+  if(!window.XLSX)return alert('엑셀 라이브러리를 불러오지 못했습니다 (인터넷 연결 확인)');
+  const fr=new FileReader();
+  fr.onload=()=>{ try{
+    const wb=XLSX.read(fr.result,{type:'array',cellDates:true});
+    const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:''});
+    const hi=rows.findIndex(r=>r.some(c=>String(c).trim()==='상호/명칭'));
+    if(hi<0)return alert('첫 행에 "상호/명칭" 머리글이 있는 엑셀 파일이어야 합니다.\n("업로드 양식" 버튼으로 양식을 받을 수 있습니다)');
+    const col={}; rows[hi].forEach((h,i)=>{ h=String(h).trim(); if(XHEAD.includes(h)&&!(h in col))col[h]=i; });
+    const get=(r,h)=>col[h]==null?'':(r[col[h]]==null?'':r[col[h]]);
+    const str=(r,h)=>String(get(r,h)).trim();
+    let maxId=DB.receptions.reduce((m,x)=>Math.max(m,x.id),0), add=[], skip=0, unk=new Set();
+    rows.slice(hi+1).forEach(r=>{
+      if(!r.some(c=>String(c).trim()!==''))return;
+      if(!str(r,'상호/명칭')){ skip++; return; }
+      const pn=str(r,'검사목적'), em=pn.match(/^기타\s*\((.*)\)$/), pu=DB.purposes.find(x=>x.name===(em?'기타':pn)||x.name===pn), ty=DB.types.find(x=>x.name===str(r,'시료종류'));
+      if(str(r,'시료종류')&&!ty)unk.add(str(r,'시료종류'));
+      const tid=ty?ty.id:null;
+      add.push({id:++maxId,status:'RECEIVED',purposeId:pu?pu.id:null,purposeEtc:em?em[1].trim():'',typeId:tid,
+        items:(DB.typeItems[tid]||[]).map((iid,i)=>({itemId:iid,meas:'',judge:'',fail:null,inspId:null,order:i})),
+        clientName:str(r,'상호/명칭'),date:xlDate(get(r,'접수일'))||today(),resv:xlDate(get(r,'채수예정일')),
+        rep:str(r,'대표자'),receiver:str(r,'의뢰인'),tel:str(r,'일반전화'),fax:str(r,'팩스'),mobile:str(r,'휴대전화'),
+        addr:str(r,'의뢰인주소'),place:str(r,'채수장소'),permit:str(r,'허가신고번호'),sampler:str(r,'시료채취자'),memo:str(r,'메모'),...parseTests(str(r,'검사항목'))}); });
+    if(!add.length)return alert('등록할 행이 없습니다 (상호/명칭이 비어 있는 행은 제외됩니다)');
+    if(!confirm(`${add.length}건을 접수 목록에 추가합니다.`+(skip?`\n상호/명칭이 없어 제외: ${skip}건`:'')
+      +(unk.size?`\n목록에 없는 시료종류(비워서 등록): ${[...unk].join(', ')}`:'')))return;
+    DB.receptions.push(...add); save();
+    const ds=add.map(x=>x.date).sort(), q=document.getElementById('q_from'), t=document.getElementById('q_to');
+    if(q&&ds[0]<q.value)q.value=ds[0]; if(t&&ds[ds.length-1]>t.value)t.value=ds[ds.length-1];
+    renderRecRows(); alert(`${add.length}건 업로드 완료`);
+  }catch(e){ alert('엑셀 파일을 읽지 못했습니다: '+e.message); } };
+  fr.readAsArrayBuffer(f);
+}
+function schedPill(r){ return r.resv?`<span class="pill p-done">일정 확정 ${r.resv}</span>`:`<span class="pill p-wait">일정 미확정</span>`; }
+function syncSel(){
+  document.querySelectorAll('#recBody tr[data-id]').forEach(tr=>{ const on=selIds.has(+tr.dataset.id);
+    tr.classList.toggle('sel',on); tr.querySelector('.rowchk').checked=on; });
+  const all=document.querySelectorAll('#recBody .rowchk'), ca=document.getElementById('chkAll');
+  if(ca) ca.checked=all.length>0&&[...all].every(x=>x.checked); }
+function toggleRec(id,on){ on?selIds.add(id):selIds.delete(id); syncSel(); }
+function toggleAll(on){ document.querySelectorAll('#recBody tr[data-id]').forEach(tr=>{
+  on?selIds.add(+tr.dataset.id):selIds.delete(+tr.dataset.id); }); syncSel(); }
+function pickRec(id){ toggleRec(id,!selIds.has(id)); } // 행 클릭도 체크 토글
+function editSel(){ if(!selIds.size)return alert('수정할 접수건을 체크하세요');
+  if(selIds.size>1)return alert('수정은 한 건씩만 가능합니다. 하나만 체크하세요'); openRec([...selIds][0]); }
+const DEL_REASONS=['고객 요청(취소)','중복 접수','입력 오류','채수 일정 불가','기타'];
+function delSel(){ if(!selIds.size)return alert('삭제할 접수건을 체크하세요');
+  const rs=[...selIds].map(id=>byId(DB.receptions,id)).filter(Boolean);
+  if(rs.some(r=>r.status==='ISSUED'))return alert('발급된 접수건은 삭제할 수 없습니다');
+  document.getElementById('d_info').innerHTML=`체크한 접수건 <b>${rs.length}건</b>을 삭제합니다.<br><span style="color:var(--muted)">${rs.slice(0,3).map(r=>esc(clientName(r))||r.date).join(', ')}${rs.length>3?' 외 '+(rs.length-3)+'건':''}</span>`;
+  const sel=document.getElementById('d_reason');
+  sel.innerHTML='<option value="">(사유 선택)</option>'+DEL_REASONS.map(x=>`<option>${x}</option>`).join('');
+  document.getElementById('d_memo').value='';
+  document.getElementById('delMask').classList.add('on'); }
+function closeDel(){ document.getElementById('delMask').classList.remove('on'); }
+function confirmDel(){
+  const reason=document.getElementById('d_reason').value, memo=document.getElementById('d_memo').value.trim();
+  if(!reason)return alert('삭제 사유를 선택하세요');
+  if(reason==='기타'&&!memo)return alert('기타 사유는 상세 사유를 입력해야 합니다');
+  const at=new Date().toISOString().slice(0,16).replace('T',' ');
+  DB.receptions.filter(x=>selIds.has(x.id)).forEach(r=>DB.trash.push(Object.assign({},r,{delReason:reason,delMemo:memo,delAt:at})));
+  DB.receptions=DB.receptions.filter(x=>!selIds.has(x.id)); selIds.clear();
+  save(); closeDel(); renderReception(); }
+/* ===================== 검사주기 도래 (채수예정일 + 시료종류별 주기 → 1개월 전부터 표시) ===================== */
+const CYC_DEF=(name)=>/지하수/.test(name)?24:12; // 기본 주기(개월): 지하수 2년, 그 외 1년 — 화면에서 수정 가능
+function cycleOf(typeId){ const c=(DB.cycles||{})[typeId]; if(c>0)return c; const t=byId(DB.types,typeId); return CYC_DEF(t?t.name:''); }
+function addMonths(ds,n){ const [y,m,d]=ds.split('-').map(Number), t=new Date(y,m-1+n,1);
+  const last=new Date(t.getFullYear(),t.getMonth()+1,0).getDate(); return ymd(t.getFullYear(),t.getMonth(),Math.min(d,last)); }
+function dayDiff(a,b){ const f=s=>{const [y,m,d]=s.split('-').map(Number);return Date.UTC(y,m-1,d)/864e5;}; return Math.round(f(a)-f(b)); }
+const CY={all:false}; // true면 1개월 이전 건도 모두 표시
+function setCycle(typeId,v){ DB.cycles=DB.cycles||{}; const n=parseInt(v,10); if(n>0)DB.cycles[typeId]=n; else delete DB.cycles[typeId]; save(); renderCycle(); }
+function cycleRows(){
+  const g={}; // 같은 상호·시료종류·채수장소는 가장 최근 채수예정일 기준
+  DB.receptions.forEach(r=>{ if(!r.resv||!r.typeId)return;
+    const k=[clientName(r),r.typeId,r.place||''].join('|'); if(!g[k]||r.resv>g[k].resv)g[k]=r; });
+  const td=today();
+  return Object.values(g).map(r=>{ const m=cycleOf(r.typeId), due=addMonths(r.resv,m), left=dayDiff(due,td), warn=addMonths(due,-1);
+    return {r,m,due,left,warn}; }).sort((a,b)=>a.due.localeCompare(b.due));
+}
+function renderCycle(){
+  const td=today(), all=cycleRows(), rows=all.filter(x=>CY.all||td>=x.warn);
+  const pill=x=>x.left<0?`<span class="pill" style="background:#fdeaea;color:#b3261e">${-x.left}일 경과</span>`
+    :td>=x.warn?`<span class="pill" style="background:#fdf3e0;color:#9a6a10">D-${x.left}</span>`
+    :`<span class="pill" style="background:#eceff3;color:#5b6472">D-${x.left}</span>`;
+  document.getElementById('content').innerHTML=`
+    <div class="card"><div class="toolbar" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <b>검사주기 도래 ${rows.length}건</b>
+      <span style="font-size:12.5px;color:var(--muted)">도래일 = 최근 채수예정일 + 시료종류별 주기 · 도래 1개월 전부터 표시</span>
+      <label style="font-size:12.5px;display:flex;align-items:center;gap:4px;cursor:pointer;margin-left:auto"><input type="checkbox" ${CY.all?'checked':''} onchange="CY.all=this.checked;renderCycle()"> 1개월 이전 건도 모두 보기</label></div>
+      <details style="margin:8px 0"><summary style="cursor:pointer;font-size:13px">시료종류별 검사주기 설정 (개월)</summary>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px 16px;padding:8px 2px">${
+          DB.types.map(t=>`<label style="font-size:13px;display:flex;align-items:center;gap:6px;justify-content:space-between">${esc(t.name)}
+            <span><input type="number" min="1" max="120" value="${cycleOf(t.id)}" style="width:56px" onchange="setCycle(${t.id},this.value)"> 개월</span></label>`).join('')}</div></details>
+      <table><thead><tr><th>도래일</th><th>상태</th><th>상호/명칭</th><th>시료종류</th><th>주기</th><th>최근 채수예정일</th><th>채수장소</th><th>연락처</th><th></th></tr></thead><tbody>${
+        rows.length?rows.map(x=>{ const r=x.r, t=byId(DB.types,r.typeId);
+          return `<tr><td>${x.due}</td><td>${pill(x)}</td><td>${esc(clientName(r))||'-'}</td><td>${t?esc(t.name):'-'}</td>
+            <td>${x.m>=12&&x.m%12===0?x.m/12+'년':x.m+'개월'}</td><td>${r.resv}</td><td>${esc(r.place)||'-'}</td><td>${esc(r.mobile||r.tel)||'-'}</td>
+            <td><button onclick="cycleRenew(${r.id})">재접수</button></td></tr>`; }).join('')
+        :`<tr><td colspan="9" class="empty">1개월 이내 도래하는 검사가 없습니다</td></tr>` }</tbody></table></div>`;
+}
+/* 도래건 재접수: 이전 접수 정보를 복사해 도래일을 채수예정일로 신규 등록 창을 연다 */
+function cycleRenew(id){ const r=byId(DB.receptions,id); if(!r)return; openRec(null);
+  const set=(k,v)=>document.getElementById(k).value=v==null?'':v;
+  set('f_client',clientName(r)); set('f_rep',r.rep); set('f_tel',r.tel); set('f_fax',r.fax); set('f_mobile',r.mobile);
+  set('f_addr',r.addr); set('f_place',r.place); set('f_permit',r.permit); set('f_sampler',r.sampler); set('f_receiver',r.receiver);
+  set('f_purpose',r.purposeId||0); set('f_type',r.typeId||0); purposeEtcToggle(); set('f_resv',addMonths(r.resv,cycleOf(r.typeId)));
+  testBoxes(r.tests||[]); }
+function renderTrash(){
+  const rows=DB.trash.slice().reverse();
+  document.getElementById('content').innerHTML=`<div class="card"><table>
+    <thead><tr><th>삭제일시</th><th>접수일</th><th>상호/명칭</th><th>시료종류</th><th>삭제 사유</th></tr></thead><tbody>${
+    rows.length? rows.map(r=>{ const t=byId(DB.types,r.typeId);
+      return `<tr><td>${r.delAt}</td><td>${r.date}</td><td>${esc(clientName(r))||'-'}</td><td>${t?esc(t.name):'-'}</td>
+        <td>${esc(r.delReason)}${r.delMemo?`<br><span style="color:var(--muted);font-size:12px">${esc(r.delMemo)}</span>`:''}</td></tr>`; }).join('')
+    : `<tr><td colspan="5" class="empty">삭제된 접수건이 없습니다</td></tr>` }</tbody></table></div>`;
+}
+
+/* 접수 등록/수정 모달 */
+let editRecId=null;
+function fillSelect(sel,arr,val,ph){ sel.innerHTML=(ph?`<option value="0">${ph}</option>`:'')+
+  arr.map(o=>`<option value="${o.id}">${o.name}</option>`).join(''); if(val!=null)sel.value=val; }
+function refreshPurposeType(){
+  const pv=document.getElementById('f_purpose').value;
+  fillSelect(document.getElementById('f_purpose'), DB.purposes,pv||null,'(선택)');
+  const tv=document.getElementById('f_type').value;
+  fillSelect(document.getElementById('f_type'), DB.types,tv||null,'(선택)');
+}
+const isEtcPurpose=id=>{ const p=byId(DB.purposes,+id); return !!p&&p.name==='기타'; };
+function purposeEtcToggle(){ document.getElementById('f_pe_wrap').style.display=isEtcPurpose(document.getElementById('f_purpose').value)?'':'none'; }
+function testBoxes(sel){
+  const cb=(v,es,lbl)=>`<label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input type="checkbox" class="f_tchk" value="${esc(v)}" ${sel.includes(v)?'checked':''}> ${esc(lbl||v)}${es?` <span style="font-size:11px;color:var(--muted)">${es}</span>`:''}</label>`;
+  const stdBox=`<div style="grid-column:1/-1;border-bottom:1px dashed var(--line);padding-bottom:4px"><div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:2px"><span id="stdHead">지하수(음용수) 수질기준 항목</span> <span style="font-weight:400">(냄새·맛은 아래 첫 묶음)</span></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:3px 12px;padding-left:8px">${STD_ITEMS.map(t=>cb(t.n,`<span class="stdv" data-n="${esc(t.n)}">${t.std}</span>`,t.l)).join('')}</div></div>`;
+  document.getElementById('f_tests').innerHTML=stdBox+REC_ROWS.map((x,gi)=>({n:x[0],gi})).filter(x=>x.n).map(({n,gi})=>{
+    const its=TEST_ITEMS.filter(t=>t.g===gi);
+    return its.length? `<div style="grid-column:1/-1;border-bottom:1px dashed var(--line);padding-bottom:4px"><div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:2px">${esc(n)}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:3px 14px;padding-left:8px">${its.map(t=>cb(t.n,t.es)).join('')}${cb(n,'','그 외 항목 (이 줄 전체)')}</div></div>` : cb(n,''); }).join('')+
+  `<div style="grid-column:1/-1"><div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:2px">방사성 물질 (염지하수 · 채취기록부 '기타'에 표시)</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:3px 14px;padding-left:8px">${TEST_ITEMS.filter(t=>t.g<0).map(t=>cb(t.n,t.es)).join('')}</div></div>`; }
+const testRow=(r,gi)=>{ const sel=r.tests||[], n=REC_ROWS[gi][0]; return sel.includes(n)||TEST_ITEMS.concat(STD_ITEMS).some(t=>t.g===gi&&sel.includes(t.n)); };
+/* 시료종류별 기본 검사항목 (시료종류를 고르면 자동 체크 · 필요시 수정 가능). 항목명은 TEST_ITEMS / 분석 항목 줄 이름과 같아야 함 */
+const TYPE_TESTS=()=>({
+  '지하수(음용수)':STD_ITEMS.map(t=>t.n).concat(['냄새','맛']),
+  '지하수(생활용수)':Object.keys(USE_STD['지하수(생활용수)']),'지하수(농-어업용수)':Object.keys(USE_STD['지하수(농-어업용수)']),
+  '지하수(공업용수)':Object.keys(USE_STD['지하수(공업용수)'])});
+/* 시료종류에 따라 수질기준 값 표시를 바꿈 (음용수=수질기준표, 그 외 지하수=이용목적별 기준, 해당 없는 항목은 '-') */
+function updateStdLabels(){
+  const t=byId(DB.types,+document.getElementById('f_type').value), nm=t?t.name:'', use=USE_STD[nm];
+  const h=document.getElementById('stdHead'); if(h)h.textContent=use?`${nm} 수질기준 항목`:'지하수(음용수) 수질기준 항목';
+  document.querySelectorAll('.stdv').forEach(e=>{ const base=STD_ITEMS.find(x=>x.n===e.dataset.n);
+    e.textContent=use?(use[e.dataset.n]||'해당 없음'):base.std; e.style.opacity=use&&!use[e.dataset.n]?.5:1; }); }
+let AUTO_SET=[]; // 시료종류 선택으로 자동 체크된 항목 (시료종류를 바꾸면 이 항목만 교체, 직접 체크한 항목은 유지)
+function typeDefaults(){ const t=byId(DB.types,+document.getElementById('f_type').value); return (t&&TYPE_TESTS()[t.name])||null; }
+function setTestChecks(list,on){ document.querySelectorAll('.f_tchk').forEach(x=>{ if(list.includes(x.value))x.checked=on; }); }
+function applyDefaultTests(manual){
+  const list=typeDefaults();
+  if(!list){ if(manual)alert('이 시료종류에는 지정된 기본 검사항목이 없습니다'); return; }
+  setTestChecks(AUTO_SET,false); setTestChecks(list,true); AUTO_SET=list.slice(); }
+function autoTests(){ // 시료종류 변경 시: 이전 자동 체크 해제 → 새 시료종류의 기본 항목 체크
+  setTestChecks(AUTO_SET,false); AUTO_SET=[]; const list=typeDefaults();
+  if(list){ setTestChecks(list,true); AUTO_SET=list.slice(); }
+  updateStdLabels(); }
+/* 시료종류에 따라 수질기준 값 표시를 바꿈 (음용수=수질기준표, 그 외 지하수=이용목적별 기준, 해당 없는 항목은 '-') */
+function updateStdLabels(){
+  const t=byId(DB.types,+document.getElementById('f_type').value), nm=t?t.name:'', use=USE_STD[nm];
+  const h=document.getElementById('stdHead'); if(h)h.textContent=use?`${nm} 수질기준 항목`:'지하수(음용수) 수질기준 항목';
+  document.querySelectorAll('.stdv').forEach(e=>{ const base=STD_ITEMS.find(x=>x.n===e.dataset.n);
+    e.textContent=use?(use[e.dataset.n]||'해당 없음'):base.std; e.style.opacity=use&&!use[e.dataset.n]?.5:1; }); }
+function applyDefaultTests(manual){
+  const t=byId(DB.types,+document.getElementById('f_type').value), list=t&&TYPE_TESTS()[t.name];
+  if(!list){ if(manual)alert('이 시료종류에는 지정된 기본 검사항목이 없습니다'); return; }
+  document.querySelectorAll('.f_tchk').forEach(x=>{ if(list.includes(x.value))x.checked=true; }); }
+const testsOf=r=>(r.tests||[]).concat(r.testEtc?[r.testEtc]:[]);
+function openRec(id){
+  editRecId=id; AUTO_SET=[];
+  document.getElementById('f_cs').value=''; document.getElementById('f_cs_res').style.display='none';
+  document.getElementById('recTitle').textContent = id?'접수 수정':'접수 등록';
+  const r = id? byId(DB.receptions,id) : null;
+  if(r){
+    document.getElementById('f_date').value=r.date;
+    refreshPurposeType();
+    document.getElementById('f_purpose').value=r.purposeId||0;
+    document.getElementById('f_type').value=r.typeId||0;
+    document.getElementById('f_purpose_etc').value=r.purposeEtc||'';
+    testBoxes(r.tests||[]); document.getElementById('f_test_etc').value=r.testEtc||'';
+    document.getElementById('f_client').value=clientName(r);
+    document.getElementById('f_place').value=r.place||'';
+    document.getElementById('f_addr').value=r.addr||'';
+    document.getElementById('f_tel').value=r.tel||'';
+    document.getElementById('f_fax').value=r.fax||'';
+    document.getElementById('f_mobile').value=r.mobile||'';
+    document.getElementById('f_rep').value=r.rep||'';
+    document.getElementById('f_memo').value=r.memo||'';
+    document.getElementById('f_permit').value=r.permit||'';
+    document.getElementById('f_resv').value=r.resv||'';
+    document.getElementById('f_sampler').value=r.sampler||'';
+    document.getElementById('f_receiver').value=r.receiver||'';
+  }else{
+    document.getElementById('f_date').value=today(); refreshPurposeType(); document.getElementById('f_purpose_etc').value=''; testBoxes([]); document.getElementById('f_test_etc').value='';
+    ['f_client','f_memo','f_permit','f_rep','f_tel','f_fax','f_mobile','f_place','f_addr','f_resv','f_sampler','f_receiver'].forEach(x=>document.getElementById(x).value='');
+  }
+  purposeEtcToggle(); updateStdLabels(); document.getElementById('recMask').classList.add('on');
+}
+/* 기존고객 검색: 이전 접수건에서 고객을 모아 선택하면 입력칸 자동 채움 */
+function customers(){
+  const m=new Map();
+  DB.receptions.slice().sort((a,b)=>a.id-b.id).forEach(r=>{ const n=clientName(r).trim(); if(!n)return;
+    m.set(n+'|'+(r.rep||''),{name:n,rep:r.rep||'',tel:r.tel||'',fax:r.fax||'',mobile:r.mobile||'',addr:r.addr||''}); });
+  return [...m.values()];
+}
+let custHits=[];
+function searchCust(){
+  const q=document.getElementById('f_cs').value.trim().toLowerCase(), box=document.getElementById('f_cs_res');
+  if(!q){ box.style.display='none'; return; }
+  custHits=customers().filter(c=>[c.name,c.rep,c.tel,c.fax,c.mobile,c.addr].join(' ').toLowerCase().includes(q)).slice(0,20);
+  box.innerHTML=custHits.length? custHits.map((c,i)=>`<div onmousedown="pickCust(${i})" style="padding:7px 10px;cursor:pointer;border-bottom:1px solid var(--line)" onmouseover="this.style.background='#f0f5fd'" onmouseout="this.style.background=''">
+      <b>${esc(c.name)}</b> <span style="color:var(--muted)">${esc(c.rep)} · ${esc(c.mobile||c.tel||'-')}</span><br><span style="font-size:12px;color:#777">${esc(c.addr)}</span></div>`).join('')
+    : '<div style="padding:10px;color:var(--muted)">일치하는 기존 고객이 없습니다</div>';
+  box.style.display='block';
+}
+function pickCust(i){
+  const c=custHits[i]; if(!c)return;
+  const set=(id,v)=>document.getElementById(id).value=v;
+  set('f_client',c.name); set('f_rep',c.rep); set('f_tel',c.tel); set('f_fax',c.fax); set('f_mobile',c.mobile); set('f_addr',c.addr);
+  set('f_cs',''); document.getElementById('f_cs_res').style.display='none';
+}
+function closeRec(){ document.getElementById('recMask').classList.remove('on'); }
+function saveRec(){
+  const g=id=>document.getElementById(id).value;
+  const typeId=+g('f_type');
+  const rec={
+    purposeId:+g('f_purpose')||null, purposeEtc:isEtcPurpose(g('f_purpose'))?g('f_purpose_etc').trim():'', tests:[...document.querySelectorAll('.f_tchk:checked')].map(x=>x.value), testEtc:g('f_test_etc').trim(), typeId:typeId||null,
+    clientName:g('f_client').trim(), date:g('f_date'),
+    place:g('f_place').trim(), addr:g('f_addr').trim(), tel:g('f_tel').trim(), fax:g('f_fax').trim(), mobile:g('f_mobile').trim(), rep:g('f_rep').trim(), memo:g('f_memo').trim(), permit:g('f_permit').trim(), resv:g('f_resv'), sampler:g('f_sampler').trim(), receiver:g('f_receiver').trim()
+  };
+  if(editRecId){
+    const r=byId(DB.receptions,editRecId); Object.assign(r,rec);
+  }else{
+    const id=(DB.receptions.reduce((m,x)=>Math.max(m,x.id),0)||0)+1;
+    const ids=DB.typeItems[typeId]||[];
+    const items=ids.map((iid,i)=>({itemId:iid, meas:'', judge:'', fail:null, inspId:null, order:i}));
+    DB.receptions.push(Object.assign({id,status:'RECEIVED',items},rec));
+    selIds.clear(); selIds.add(id);
+  }
+  save(); closeRec(); render();
+}
+
+/* ===================== 캘린더 (채수예정일 기준) ===================== */
+const CAL={y:new Date().getFullYear(), m:new Date().getMonth(), sel:today(), region:'', person:'', split:false};
+const NOPERSON='(미지정)';
+const personOf=r=>(r.sampler||'').trim()||NOPERSON;
+const pad2=n=>String(n).padStart(2,'0');
+const ymd=(y,m,d)=>`${y}-${pad2(m+1)}-${pad2(d)}`;
+function calMove(n){ if(n===0){ const d=new Date(); CAL.y=d.getFullYear(); CAL.m=d.getMonth(); CAL.sel=today(); }
+  else{ const d=new Date(CAL.y,CAL.m+n,1); CAL.y=d.getFullYear(); CAL.m=d.getMonth(); } renderCalendar(); }
+function calPick(ds){ CAL.sel=ds; renderCalendar(); }
+function calNew(ds,person){ openRec(null); document.getElementById('f_resv').value=ds;
+  if(person&&person!==NOPERSON)document.getElementById('f_sampler').value=person; }
+/* 마우스 오른쪽 더블클릭: 목록 행/달력 일정 → 수정, 달력 빈 날짜 → 신규 등록 */
+let RC_LAST={el:null,t:0};
+document.addEventListener('contextmenu',e=>{
+  const el=e.target.closest('tr[data-id], .ev[data-rid], .day[data-ds]'); if(!el)return;
+  e.preventDefault();
+  const now=Date.now(), dbl=RC_LAST.el===el&&now-RC_LAST.t<450; RC_LAST={el,t:dbl?0:now};
+  if(!dbl)return;
+  if(el.matches('tr[data-id]')){ selIds.clear(); selIds.add(+el.dataset.id); openRec(+el.dataset.id); }
+  else if(el.matches('.ev[data-rid]')) calEdit(+el.dataset.rid);
+  else calNew(el.dataset.ds, el.dataset.person||null);
+});
+function calEdit(id){ selIds.clear(); selIds.add(id); openRec(id); }
+/* 담당자(시료채취자)별 색상 */
+const PCOL=[['#e7effb','#24457f'],['#e5f4ea','#1c7a41'],['#fdf3e0','#9a6a10'],['#eae7fb','#5b46b3'],['#fdeaea','#b3261e'],['#e0f4f4','#146466'],['#f6e8f3','#8a2f77']];
+function personColor(name,all){ if(name===NOPERSON)return ['#eceff3','#5b6472']; const i=Math.max(0,all.indexOf(name)); return PCOL[i%PCOL.length]; }
+/* 달력 격자 HTML (mini=담당자별 분할 보기용 축약 표시) */
+function calGrid(recs,people,mini,person){
+  const first=new Date(CAL.y,CAL.m,1), start=new Date(CAL.y,CAL.m,1-first.getDay()), td=today();
+  const byDay={}; recs.forEach(r=>{ if(r.resv)(byDay[r.resv]=byDay[r.resv]||[]).push(r); });
+  const max=mini?2:3; let cells='';
+  for(let i=0;i<42;i++){
+    const d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+i), ds=ymd(d.getFullYear(),d.getMonth(),d.getDate());
+    const list=byDay[ds]||[], dw=d.getDay();
+    cells+=`<div class="day ${mini?'mini':''} ${d.getMonth()!==CAL.m?'other':''} ${ds===td?'today':''} ${ds===CAL.sel?'selday':''} ${dw===0?'sun':dw===6?'sat':''}" onclick="calPick('${ds}')" data-ds="${ds}" data-person="${person?esc(person):''}" ondblclick="calNew('${ds}',${person?`'${esc(person)}'`:'null'})">
+      <div class="dn">${d.getDate()}${list.length?` <span style="font-weight:400;color:var(--muted)">(${list.length})</span>`:''}</div>
+      ${list.slice(0,max).map(r=>{ const t=byId(DB.types,r.typeId), pn=personOf(r), [bg,fg]=personColor(pn,people);
+        return `<div class="ev" style="background:${bg};color:${fg}" title="${esc(clientName(r))} / ${t?esc(t.name):''} / 담당자: ${esc(pn)}" data-rid="${r.id}" onclick="event.stopPropagation();calEdit(${r.id})">${mini?'':`<b>${esc(pn)}</b> `}${esc(clientName(r))||'(상호 없음)'}${!mini&&t?' · '+esc(t.name):''}</div>`; }).join('')}
+      ${list.length>max?`<div class="more">+${list.length-max}건 더보기</div>`:''}</div>`;
+  }
+  return `<div class="cal">${['일','월','화','수','목','금','토'].map((w,i)=>`<div class="dow ${i===0?'sun':i===6?'sat':''}">${w}</div>`).join('')}${cells}</div>`;
+}
+function renderCalendar(){
+  const regs=[...new Set(DB.receptions.map(regionOf))].sort();
+  if(CAL.region&&!regs.includes(CAL.region))CAL.region='';
+  const people=[...new Set(DB.receptions.map(personOf))].filter(p=>p!==NOPERSON).sort();
+  if(DB.receptions.some(r=>personOf(r)===NOPERSON))people.push(NOPERSON);
+  if(CAL.person&&!people.includes(CAL.person))CAL.person='';
+  const base=DB.receptions.filter(r=>!CAL.region||regionOf(r)===CAL.region);
+  const recs=base.filter(r=>!CAL.person||personOf(r)===CAL.person);
+  const unset=recs.filter(r=>!r.resv).length;
+  const sel=recs.filter(r=>r.resv===CAL.sel).sort((a,b)=>personOf(a).localeCompare(personOf(b)));
+  const shown=CAL.person?[CAL.person]:people;
+  const body=CAL.split
+    ? (shown.length? shown.map(p=>{ const pr=base.filter(r=>personOf(r)===p), [bg,fg]=personColor(p,people),
+        n=pr.filter(r=>r.resv&&r.resv.slice(0,7)===`${CAL.y}-${pad2(CAL.m+1)}`).length;
+        return `<div style="margin-bottom:16px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+          <span class="pill" style="background:${bg};color:${fg};font-size:13px;font-weight:600">${esc(p)}</span>
+          <span style="font-size:12px;color:var(--muted)">이번 달 ${n}건</span>
+          <button style="margin-left:auto" onclick="calNew('${CAL.sel}','${esc(p)}')">이 담당자로 신규 등록</button></div>
+          ${calGrid(pr,people,true,p)}</div>`; }).join('')
+      : '<div class="empty card">접수건이 없습니다</div>')
+    : calGrid(recs,people,false,CAL.person);
+  const legend=!CAL.split&&people.length>1?`<div style="margin:0 0 10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span style="font-size:12px;color:var(--muted)">담당자</span>${people.map(p=>{ const [bg,fg]=personColor(p,people);
+    return `<span class="pill" style="background:${bg};color:${fg};cursor:pointer" onclick="CAL.person='${esc(p)}';renderCalendar()">${esc(p)}</span>`; }).join('')}</div>`:'';
+  document.getElementById('content').innerHTML=`
+    <div class="toolbar">
+      <button onclick="calMove(-1)">◀ 이전달</button>
+      <b style="font-size:16px;min-width:110px;text-align:center">${CAL.y}년 ${CAL.m+1}월</b>
+      <button onclick="calMove(1)">다음달 ▶</button>
+      <button onclick="calMove(0)">오늘</button>
+      <label style="font-size:12px;color:var(--muted);margin-left:8px">지역</label>
+      <select onchange="CAL.region=this.value;renderCalendar()"><option value="">전체 지역</option>${regs.map(g=>`<option value="${esc(g)}" ${g===CAL.region?'selected':''}>${esc(g)} (${regCount(g)})</option>`).join('')}</select>
+      <label style="font-size:12px;color:var(--muted)">담당자</label>
+      <select onchange="CAL.person=this.value;renderCalendar()"><option value="">전체 담당자</option>${people.map(p=>`<option value="${esc(p)}" ${p===CAL.person?'selected':''}>${esc(p)}</option>`).join('')}</select>
+      <label style="font-size:12.5px;display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" ${CAL.split?'checked':''} onchange="CAL.split=this.checked;renderCalendar()"> 담당자별 캘린더 분리</label>
+      <span class="sp"></span>
+      <span style="font-size:12px;color:var(--muted)">채수예정일 미지정 ${unset}건 · 날짜 더블클릭 = 해당일로 신규 등록</span>
+    </div>
+    ${legend}${body}
+    <div class="card" style="margin-top:14px">
+      <div style="padding:10px 14px;font-weight:600;border-bottom:1px solid var(--line);display:flex;align-items:center">
+        <span>${CAL.sel} 채수 일정${CAL.person?' · '+esc(CAL.person):''} (${sel.length}건)</span><span class="sp" style="flex:1"></span>
+        <button onclick="printSampling([${sel.map(r=>r.id)}])" ${sel.length?'':'disabled'}>이 날짜 채취기록부 인쇄</button>
+        <button class="pri" style="margin-left:6px" onclick="calNew('${CAL.sel}',${CAL.person?`'${esc(CAL.person)}'`:'null'})">이 날짜로 신규 등록</button></div>
+      <table><thead><tr><th>담당자</th><th>상호/명칭</th><th>시료종류</th><th>검사항목</th><th>채수장소</th><th>연락처</th></tr></thead><tbody>${
+        sel.length? sel.map(r=>{ const t=byId(DB.types,r.typeId), pn=personOf(r), [bg,fg]=personColor(pn,people);
+          return `<tr style="cursor:pointer" onclick="calEdit(${r.id})"><td><span class="pill" style="background:${bg};color:${fg}">${esc(pn)}</span></td><td>${esc(clientName(r))||'-'}</td><td>${t?esc(t.name):'-'}</td><td>${esc(testsOf(r).join(' | '))||'-'}</td><td>${esc(r.place)||'-'}</td><td>${esc(r.mobile||r.tel)||'-'}</td></tr>`; }).join('')
+        : `<tr><td colspan="6" class="empty">이 날짜에 채수 일정이 없습니다</td></tr>` }</tbody></table>
+    </div>`;
+}
+
+/* ===================== 시료 채취 기록부 (PICO-QP-03-04 Rev.02 양식, 인쇄/PDF 저장용) ===================== */
+const REC_ROWS=[ // [분석항목, [용기/시료량...], [[보존제,첨가량]...]]
+  ['냄새, 맛, 농약류, 기타',['G 500 mL','G 1 L'],[['티오황산나트륨','1 mL']]],
+  ['금속류',['P 50 mL'],[['질산(1+1)','200 µL']]],
+  ['페놀류',['G 40 mL'],[['황산(1+5)','200 µL'],['아황산나트륨','40 µL']]],
+  ['시안',['G 40 mL'],[['수산화나트륨','100 µL'],['티오황산나트륨','40 µL']]],
+  ['휘발성유기물질',['G 40 mL *2'],[['염산(1+1)','200 µL'],['티오황산나트륨','40 µL']]],
+  ['미생물',['P 150 mL'],[['티오황산나트륨','1 mL']]],
+  ['경도, 과망간산, 세제, 음이온, 기타',['P 1 L'],[]],
+  ['암모니아성질소',['G 40 mL'],[['황산(1+5)','200 µL'],['아황산나트륨','40 µL']]],
+  ['소독부산물',['G 250 mL'],[['염화암모늄','250 µL'],['염산(1+1)','1 mL']]],
+  ['할로아세틱, 포름알데히드',['G 250 mL'],[['염화암모늄','250 µL']]],
+  ['유기물질',['G 1 L'],[]],
+  ['',[''],[]]];
+/* 먹는물수질공정시험기준 항목 (g = 위 REC_ROWS 분석 항목 줄 번호, es = 시험기준 번호) */
+const TEST_ITEMS=[
+  {n:'냄새',es:'ES 05303.1d',g:0},{n:'맛',es:'ES 05304.1d',g:0},
+  {n:'유기인계농약(GC-MS)',es:'ES 05501.1e',g:0},{n:'유기인계농약(GC)',es:'ES 05501.2e',g:0},
+  {n:'유기인계농약(고상추출-GC-MS)',es:'ES 05501.3b',g:0},{n:'유기인계농약(고상추출-GC)',es:'ES 05501.4b',g:0},
+  {n:'유기인계농약(고체상미량추출-GC-MS)',es:'ES 05501.5b',g:0},
+  {n:'수은(냉증기/원자흡수분광법)',es:'ES 05407.1f',g:1},{n:'수은(양극벗김전압전류법)',es:'ES 05407.2e',g:1},
+  {n:'수은(ICP-MS)',es:'ES 05407.3c',g:1},{n:'아연(원자흡수분광광도법)',es:'ES 05408.1d',g:1},
+  {n:'시안(자외선/가시선 분광법)',es:'ES 05352.1f',g:3},{n:'시안(연속흐름법)',es:'ES 05352.2d',g:3},
+  {n:'휘발성유기화합물(퍼지·트랩-GC-MS)',es:'ES 05601.1g',g:4},{n:'휘발성유기화합물(퍼지·트랩-GC)',es:'ES 05601.2f',g:4},
+  {n:'휘발성유기화합물(헤드스페이스-GC)',es:'ES 05601.3f',g:4},{n:'휘발성유기화합물(마이크로용매추출-GC-MS)',es:'ES 05601.4f',g:4},
+  {n:'저온일반세균(평판집락법)',es:'ES 05701.1g',g:5},{n:'중온일반세균(평판집락법)',es:'ES 05702.1f',g:5},
+  {n:'중온일반세균(건조필름법)',es:'ES 05702.2',g:5},{n:'총대장균군(시험관법)',es:'ES 05703.1e',g:5},{n:'총대장균군(막여과법)',es:'ES 05703.2e',g:5},
+  {n:'경도(EDTA 적정법)',es:'ES 05301.1e',g:6},
+  {n:'과망간산칼륨소비량(산성법)',es:'ES 05302.1e',g:6},{n:'과망간산칼륨소비량(알칼리성법·염지하수)',es:'ES 05302.2e',g:6},
+  {n:'불소이온(이온크로마토그래피)',es:'ES 05351.1b',g:6},{n:'불소이온(자외선/가시선 분광법)',es:'ES 05351.2d',g:6},
+  /* g:-1 = 채취기록부에 전용 줄이 없는 항목 → '기타' 칸에 표시 */
+  {n:'세슘(Cs-137)',es:'ES 05801.1',g:-1},{n:'스트론튬(Sr-90)',es:'ES 05802.1',g:-1},{n:'삼중수소',es:'ES 05803.1',g:-1}];
+const STD_ITEMS=[ // 지하수(음용수) 수질기준 (n=저장 이름, l=표시 이름, std=기준, g=채취기록부 분석 항목 줄). 냄새·맛은 TEST_ITEMS 사용
+  {n:'일반세균',std:'100CFU/mL 이하',g:5}, {n:'총대장균군',std:'불검출/100mL',g:5}, {n:'분원성대장균군',std:'불검출/100mL',g:5},
+  {n:'대장균',std:'불검출/100mL',g:5}, {n:'납',std:'0.01mg/L 이하',g:1}, {n:'불소',std:'1.5mg/L 이하',g:6},
+  {n:'비소',std:'0.01mg/L 이하',g:1}, {n:'세레늄',std:'0.01mg/L 이하',g:1}, {n:'수은',std:'0.001mg/L 이하',g:1},
+  {n:'시안화합물',l:'시안',std:'0.01mg/L 이하',g:3}, {n:'크롬',std:'0.05mg/L 이하',g:1}, {n:'암모니아성질소(NH3-N)',l:'암모니아성질소',std:'0.5mg/L 이하',g:7},
+  {n:'질산성질소',std:'10mg/L 이하',g:6}, {n:'보론',std:'1.0mg/L 이하',g:1}, {n:'카드뮴',std:'0.005mg/L 이하',g:1},
+  {n:'페놀',std:'0.005mg/L 이하',g:2}, {n:'다이아지논',std:'0.02mg/L 이하',g:0}, {n:'파라티온',std:'0.06mg/L 이하',g:0},
+  {n:'페니트로티온',std:'0.04mg/L 이하',g:0}, {n:'카바릴',std:'0.07mg/L 이하',g:0}, {n:'1,1,1-트리클로로에탄',std:'0.1mg/L 이하',g:4},
+  {n:'테트라클로로에틸렌',std:'0.01mg/L 이하',g:4}, {n:'트리클로로에틸렌',std:'0.03mg/L 이하',g:4}, {n:'디클로로메탄',std:'0.02mg/L 이하',g:4},
+  {n:'벤젠',std:'0.01mg/L 이하',g:4}, {n:'톨루엔',std:'0.7mg/L 이하',g:4}, {n:'에틸벤젠',std:'0.3mg/L 이하',g:4},
+  {n:'크실렌',std:'0.5mg/L 이하',g:4}, {n:'1,1-디클로로에틸렌',std:'0.03mg/L 이하',g:4}, {n:'사염화탄소',std:'0.002mg/L 이하',g:4},
+  {n:'1,2-디브로모-3-클로로프로판',std:'0.003mg/L 이하',g:4}, {n:'경도',std:'1000mg/L 이하',g:6}, {n:'1,4-다이옥산',std:'0.05mg/L 이하',g:4},
+  {n:'과망간산칼륨소비량',std:'10mg/L 이하',g:6}, {n:'동',std:'1.0mg/L 이하',g:1}, {n:'색도',std:'5도 이하',g:6},
+  {n:'세제',std:'0.5mg/L 이하',g:6}, {n:'수소이온농도',std:'5.8-8.5',g:6}, {n:'아연',std:'3.0mg/L 이하',g:1},
+  {n:'염소이온',std:'250mg/L 이하',g:6}, {n:'증발잔류물',std:'500mg/L 이하',g:6}, {n:'철',std:'0.3mg/L 이하',g:1},
+  {n:'망간',std:'0.05mg/L 이하',g:1}, {n:'탁도',std:'0.5 NTU 이하',g:6}, {n:'황산이온',std:'200mg/L 이하',g:6},
+  {n:'알루미늄',std:'0.2mg/L 이하',g:1}];
+/* 지하수 이용목적별(생활용수·농어업용수·공업용수) 수질기준, mg/L (표에서 '-' 인 항목은 제외) */
+const USE_STD={
+ '지하수(생활용수)':{'수소이온농도':'5.8~8.5','총대장균군':'5,000 이하군수/100mL','질산성질소':'20 이하','염소이온':'250 이하','카드뮴':'0.01 이하','비소':'0.05 이하','시안화합물':'0.01 이하','수은':'0.001 이하','다이아지논':'0.02 이하','파라티온':'0.06 이하','페놀':'0.005 이하','납':'0.1 이하','크롬':'0.05 이하','트리클로로에틸렌':'0.03 이하','테트라클로로에틸렌':'0.01 이하','1,1,1-트리클로로에탄':'0.15 이하','벤젠':'0.015 이하','톨루엔':'1 이하','에틸벤젠':'0.45 이하','크실렌':'0.75 이하'},
+ '지하수(농-어업용수)':{'수소이온농도':'6.0~8.5','질산성질소':'20 이하','염소이온':'250 이하','카드뮴':'0.01 이하','비소':'0.05 이하','시안화합물':'0.01 이하','수은':'0.001 이하','다이아지논':'0.02 이하','파라티온':'0.06 이하','페놀':'0.005 이하','납':'0.1 이하','크롬':'0.05 이하','트리클로로에틸렌':'0.03 이하','테트라클로로에틸렌':'0.01 이하','1,1,1-트리클로로에탄':'0.3 이하'},
+ '지하수(공업용수)':{'수소이온농도':'5.0~9.0','질산성질소':'40 이하','염소이온':'500 이하','카드뮴':'0.02 이하','비소':'0.1 이하','시안화합물':'0.2 이하','수은':'0.001 이하','다이아지논':'0.02 이하','파라티온':'0.06 이하','페놀':'0.01 이하','납':'0.2 이하','크롬':'0.1 이하','트리클로로에틸렌':'0.06 이하','테트라클로로에틸렌':'0.02 이하','1,1,1-트리클로로에탄':'0.5 이하'}};
+const REC_LAWS=['지하수법','먹는물관리법','수도법','식품위생법'];
+const REC_KINDS=['정기검사','허가용','준공용','참고용','재검사'];
+const recNo=r=>`${(r.date||'').replace(/-/g,'')}-${String(r.id).padStart(3,'0')}`;
+function samplingForm(r){
+  const pu=byId(DB.purposes,r.purposeId), law=pu?pu.name:'', ty=byId(DB.types,r.typeId);
+  const ck=(on,t)=>`${on?'☑':'☐'} ${t}`;
+  const other=law==='기타', etc=other?(r.purposeEtc||''):'';
+  const rd=(r.resv||'').split('-'), who=esc(r.receiver||r.rep||'');
+  const rows=REC_ROWS.map(([n,cs,ps],ri)=>{ const k=Math.max(cs.length,ps.length,1), out=[];
+    for(let i=0;i<k;i++){ let t='';
+      const on=n?testRow(r,ri):false, nm=n, sub=TEST_ITEMS.filter(t=>t.g===ri&&(r.tests||[]).includes(t.n)).map(t=>t.n).join(', ');
+      if(i===0) t+=`<td rowspan="${k}" class="ck">${on?'☑':'☐'}</td><td rowspan="${k}">${esc(nm)}</td>`;
+      if(cs.length===1){ if(i===0) t+=`<td rowspan="${k}">${esc(cs[0])}</td>`; } else t+=`<td>${esc(cs[i]||'')}</td>`;
+      if(ps.length===0){ if(i===0) t+=`<td rowspan="${k}" colspan="2">-</td>`; }
+      else if(ps.length===1&&k>1){ if(i===0) t+=`<td rowspan="${k}">☐ ${esc(ps[0][0])}</td><td rowspan="${k}">${esc(ps[0][1])}</td>`; }
+      else t+=`<td>${ps[i]?'☐ '+esc(ps[i][0]):''}</td><td>${ps[i]?esc(ps[i][1]):''}</td>`;
+      if(ri===0&&i===0) t+=`<td rowspan="${REC_ROWS.reduce((m,x)=>m+Math.max(x[1].length,x[2].length,1),0)}"></td>`;
+      t+=`<td style="font-size:8.5px;line-height:1.15">${i===0?esc(sub):''}</td>`;
+      out.push(`<tr>${i===0&&ri===0?'<td rowspan="'+REC_ROWS.reduce((m,x)=>m+Math.max(x[1].length,x[2].length,1),0)+'" class="v">시료용기 및<br>시료보존제</td>':''}${t}</tr>`); }
+    return out.join(''); }).join('');
+  return `<div class="pg"><div class="ttl">시료 채취 기록부</div>
+  <table class="g6">
+   <colgroup><col style="width:13%"><col style="width:21%"><col style="width:11%"><col style="width:21%"><col style="width:14%"><col style="width:20%"></colgroup>
+   <tr><th>의뢰업체</th><td colspan="3">${esc(clientName(r))}</td><th>접수번호</th><td>${recNo(r)}</td></tr>
+   <tr><th>의뢰인</th><td>${who}</td><th>연락처</th><td>${esc(r.mobile||r.tel||'')}</td><th class="sm">신고/관리번호</th><td>${esc(r.permit||'')}</td></tr>
+   <tr><th>의뢰인 주소</th><td colspan="5" class="l">${esc(r.addr||'')}</td></tr>
+   <tr><th>검사목적/근거</th><td colspan="3" class="l" style="line-height:1.75">${REC_KINDS.map(k=>ck(law===k,k)).join('&nbsp;&nbsp;')}<br>${REC_LAWS.map(k=>ck(law===k,k)).join('&nbsp;&nbsp;')}<br>${ck(other,'기타')} ( ${esc(etc)} )</td>
+     <th>발송 방법</th><td class="l" style="line-height:1.75"><span style="white-space:nowrap;font-size:10px">☐ 우편 ☐ 문자 ☐ e-mail</span><br>(　　　　　　　　　　　 )</td></tr>
+   <tr><th>시료명</th><td></td><th>시료 종류</th><td>${ty?esc(ty.name):''}<br><span class="s">(□ 현장이중시료)</span></td><th>채수 일자<br><span class="s">(채취 시간)</span></th><td>${rd.length==3?`${rd[0]}.${+rd[1]}.${+rd[2]}`:''}</td></tr>
+   <tr><th>채취장소</th><td colspan="5" class="l">${esc(r.place||'')}</td></tr>
+  </table>
+  <table class="c">
+   <colgroup><col style="width:9%"><col style="width:4%"><col style="width:20%"><col style="width:13%"><col style="width:19%"><col style="width:12%"><col style="width:9%"><col style="width:14%"></colgroup>
+   <tr><th colspan="2" style="border-bottom:0"></th><th>분석 항목</th><th>용기/시료량</th><th>보존제 종류</th><th>보존제 첨가량</th><th>첨가 시간</th><th>비고</th></tr>${rows}</table>
+  <table class="g4">
+   <colgroup><col style="width:13%"><col style="width:52%"><col style="width:13%"><col style="width:22%"></colgroup>
+   <tr><th>현장측정값</th><td class="l">pH (　　　) (보정값 : 1.　　　　　 2.　　　　　 3.　　　　　 ) /</td><th>잔류염소</th><td></td></tr>
+   <tr><th>기타</th><td colspan="3" class="l">${esc(TEST_ITEMS.filter(t=>t.g<0&&(r.tests||[]).includes(t.n)).map(t=>t.n).concat(r.testEtc?[r.testEtc]:[]).join(', '))}</td></tr>
+   <tr><th>특이사항</th><td colspan="3" style="height:20px"></td></tr>
+   <tr><th>시료 운영방법<br>및 운송시간</th><td colspan="3" class="l">4℃가 되도록 아이스팩을 포함한 아이스박스를 이용하여 운반 (운송시간:　　　　　　　　　　　　　　　　　 )</td></tr>
+   <tr><th>입금계좌</th><td class="l">(농협) 301-0371-0571-31 예금주: 주식회사 피코테스팅</td><th>검사수수료</th><td style="text-align:right">원</td></tr>
+  </table>
+  <div class="box"><p style="margin:2px 6px">먹는물수질기준등에관한규칙 제3조, 지하수법제 제20조, 수도법 제33조 규정에 의하여 위와 같이 신청합니다.</p>
+   <p style="text-align:center;margin:12px 0 2px;letter-spacing:2px">년　　　　월　　　　일</p>
+   <p style="text-align:center;margin:2px 0 4px;font-weight:700">의뢰인 : ${who}　　　　<span class="s" style="color:#888;font-weight:400">(서명 또는 인)</span></p></div>
+  <table class="b">
+   <colgroup><col style="width:15%"><col style="width:22%"><col style="width:15%"><col style="width:26%"><col style="width:22%"></colgroup>
+   <tr><td colspan="4" class="l">위와 같이 시료 채취 및 현장 측정한 내용을 사실대로 기록합니다.</td><th>접 수 담 당 자</th></tr>
+   <tr><th>채취자</th><td>소속　㈜피코테스팅</td><td>직급　　-</td><td>성명　${esc(r.sampler||'')}　<span class="s" style="color:#888">(서명 또는 인)</span></td><td rowspan="2"></td></tr>
+   <tr><th>실험실인수자<br>(기술책임자)</th><td>소속　㈜피코테스팅</td><td>직급　　-</td><td>성명　　　<span class="s" style="color:#888">(서명 또는 인)</span></td></tr>
+  </table>
+  <div class="box" style="text-align:center;border-top:0;padding:2px 0;font-size:10.5px">주소: 경상남도 양산시 물금읍 증산역로 180 4층 ㈜피코테스팅 (우편번호 : 50614)<br>Tel. 055)785-5871 &nbsp; Fax. 055)785-5870</div>
+  <div class="ft"><span>PICO-QP-03-04</span><span>Rev. 02</span><span>㈜피코테스팅</span><span>A4(210x297mm)</span></div></div>`;
+}
+function printSampling(ids){
+  const rs=ids.map(id=>byId(DB.receptions,id)).filter(Boolean);
+  if(!rs.length)return alert('채취기록부를 출력할 접수건이 없습니다');
+  const w=window.open('','_blank'); if(!w)return alert('팝업이 차단되었습니다. 팝업을 허용해 주세요');
+  w.document.write(`<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>시료 채취 기록부</title><style>
+   @page{size:A4;margin:10mm} body{margin:0;font-family:"Malgun Gothic","맑은 고딕",sans-serif;font-size:11px;color:#000}
+   .pg{width:190mm;margin:0 auto;page-break-after:always} .pg:last-child{page-break-after:auto}
+   .ttl{font-size:22px;font-weight:700;text-align:center;letter-spacing:6px;margin:4px 0 8px}
+   table{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:-1px} th,td{border:1px solid #000;padding:3px 5px;text-align:center;font-size:11px;vertical-align:middle;word-break:keep-all}
+   th{font-weight:700;background:#fff} th.sm{font-size:9.5px} td.l{text-align:left} td.ck{font-size:12px}
+   .c td{font-size:10.5px;height:20px;padding:1px 3px} .c td.v{font-weight:700;font-size:10.5px;line-height:1.5;word-break:keep-all}
+   .box{border:1px solid #000;margin-top:-1px;font-size:10.5px}
+   .s{font-size:10px;font-weight:400} .s2{font-size:10.5px;margin:6px 0 2px}
+   .ft{display:flex;justify-content:space-between;font-size:10px;font-weight:700;margin-top:3px}
+   .bar{position:fixed;top:0;left:0;right:0;background:#2f5aa8;color:#fff;padding:8px;text-align:center}
+   .bar button{padding:5px 14px} @media print{.bar{display:none}}
+  </style></head><body><div class="bar"><button onclick="print()">인쇄 / PDF 저장</button> &nbsp; ${rs.length}건</div><div style="height:54px" class="bar2"></div>
+  ${rs.map(samplingForm).join('')}<style>@media print{.bar2{display:none}}</style></body></html>`);
+  w.document.close();
+}
+function printSelSampling(){ if(!selIds.size)return alert('채취기록부를 출력할 접수건을 체크하세요'); printSampling([...selIds]); }
+
+/* ===================== 통계·현황 ===================== */
+function renderStat(){
+  const c=document.getElementById('content');
+  const recs=DB.receptions;
+  const cntBy=st=>recs.filter(r=>r.status===st).length;
+  const fixed=recs.filter(r=>r.resv).length;
+  const unset=recs.filter(r=>!r.resv).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
+  // 시료종류별 접수 건수
+  const byType={}; recs.forEach(r=>{ const t=byId(DB.types,r.typeId); const k=t?t.name:'(미지정)';
+    byType[k]=(byType[k]||0)+1; });
+  c.innerHTML=`
+    <div class="stat">
+      <div class="box"><div class="n">${recs.length}</div><div class="l">총 접수건</div></div>
+      <div class="box"><div class="n" style="color:var(--warn)">${cntBy('RECEIVED')}</div><div class="l">진행중(접수)</div></div>
+      <div class="box"><div class="n" style="color:var(--ok)">${fixed}</div><div class="l">채수예정일 확정</div></div>
+      <div class="box"><div class="n" style="color:var(--bad)">${unset.length}</div><div class="l">채수예정일 미지정</div></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+      <div class="card" style="padding:0">
+        <div style="padding:10px 14px;font-weight:600;border-bottom:1px solid var(--line)">시료종류별 접수 건수</div>
+        <table><tbody>${ Object.keys(byType).length? Object.entries(byType).map(([k,v])=>
+          `<tr><td>${k}</td><td style="text-align:right;font-weight:600">${v}</td></tr>`).join('')
+          : `<tr><td class="empty">데이터 없음</td></tr>` }</tbody></table>
+      </div>
+      <div class="card" style="padding:0">
+        <div style="padding:10px 14px;font-weight:600;border-bottom:1px solid var(--line)">채수예정일 미지정 접수건</div>
+        <table><tbody>${ unset.length? unset.map(r=>{ const t=byId(DB.types,r.typeId);
+          return `<tr><td>${esc(clientName(r))||'-'}</td><td>${t?esc(t.name):'-'}</td><td style="color:#999">접수 ${r.date}</td></tr>`; }).join('')
+          : `<tr><td class="empty">미지정 접수건 없음</td></tr>` }</tbody></table>
+      </div>
+    </div>`;
+}
+
+/* ===================== 공통 ===================== */
+const esc=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+/* ===================== 시작 ===================== */
+renderDbInfo(); render();
+</script>
+</body>
+</html>
